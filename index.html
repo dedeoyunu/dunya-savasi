@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Komuta Merkezi</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#0a0e17;color:#dce8f5;font:14px Inter,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0;background:#0a0e17}
+.p{position:fixed;z-index:1000;background:#0d1524cc;backdrop-filter:blur(12px);border:1px solid #00f0ff44;border-radius:6px;padding:10px}
+h2,h3,#top,button{font-family:Rajdhani,sans-serif}
+h2,h3{color:#00f0ff;margin-bottom:6px}
+#top{top:8px;left:8px;right:8px;display:flex;gap:18px;flex-wrap:wrap;font-size:17px}
+#top b,.gold{color:#ffb703}
+input,select,button{width:100%;padding:8px;margin:3px 0;background:#111c30;color:#dce8f5;border:1px solid #00f0ff55;border-radius:4px}
+button{cursor:pointer;font-size:15px}
+button:hover{background:#00f0ff22}
+button:active{transform:scale(.97)}
+.red{border-color:#ef233c;color:#ff6b7c}
+#shop{left:8px;top:70px;width:230px;max-height:55vh;overflow:auto}
+#info{right:8px;top:70px;width:220px}
+#chat{right:8px;bottom:20px;width:300px}
+#msgs{height:180px;overflow:auto;overflow-wrap:anywhere}
+#auth{position:fixed;inset:0;z-index:2000;display:flex;overflow:auto;padding:16px;background:radial-gradient(circle at 30% 50%,#10243acc,#0a0e17f2 70%);backdrop-filter:blur(6px)}
+.card{margin:auto;display:grid;grid-template-columns:340px 360px;background:#0d1524ee;border:1px solid #00f0ff33;border-radius:14px;overflow:hidden;box-shadow:0 30px 80px #000a,0 0 60px #00f0ff14}
+.hero{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:32px;text-align:center;background:#08111f;border-right:1px solid #00f0ff22}
+.radar{width:210px;aspect-ratio:1;border-radius:50%;border:1px solid #00f0ff66;position:relative;background:linear-gradient(#00f0ff33,#00f0ff33) center/1px 100% no-repeat,linear-gradient(#00f0ff33,#00f0ff33) center/100% 1px no-repeat,repeating-radial-gradient(circle,#0000 0 34px,#00f0ff33 35px 36px)}
+.radar::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(#0000 270deg,#00f0ff66);animation:spin 4s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.radar::after{animation:none}}
+.hero h1{font:700 34px Rajdhani,sans-serif;color:#fff}
+.hero p{color:#8da2bd;line-height:1.6}
+.form{padding:32px;align-self:center}
+.tabs{display:flex;margin-bottom:20px;border-bottom:1px solid #00f0ff22}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;font-size:18px;color:#8da2bd}
+.tabs button.on{color:#00f0ff;border-color:#00f0ff}
+.form label{display:block;margin-bottom:12px;color:#8da2bd;font-size:13px}
+.form input,.form select{padding:12px;margin-top:5px;font:14px Inter,sans-serif;background:#080f1c;border-color:#26405c;border-radius:8px}
+.form input:focus,.form select:focus{outline:0;border-color:#00f0ff;box-shadow:0 0 0 3px #00f0ff22}
+.form .go{margin-top:8px;padding:12px;font-size:18px;font-weight:700;background:#00f0ff;color:#06101c;border:0;border-radius:8px}
+.form .go:hover{background:#7cf7ff}
+.form .go:disabled{opacity:.5}
+@media(max-width:740px){.card{grid-template-columns:minmax(0,360px)}.hero{display:none}}
+#toast{position:fixed;right:8px;top:60px;z-index:3000}
+#toast div{background:#111c30;border-left:3px solid #00f0ff;padding:10px 14px;margin-top:6px;max-width:280px}
+[hidden]{display:none!important}
+.wave{animation:w 1s 3}
+@keyframes w{50%{stroke:#ef233c;stroke-width:9}}
+@media(max-width:700px){#shop{width:160px;max-height:30vh}#info{width:160px}#chat{left:8px;width:auto}#msgs{height:110px}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top" class="p" hidden></div>
+<details id="shop" class="p" hidden open><summary>Mağaza</summary><div id="items"></div><button id="out">Çıkış yap</button></details>
+<div id="info" class="p" hidden></div>
+<details id="chat" class="p" hidden open><summary>Dünya sohbeti</summary><div id="msgs"></div><input id="msg" maxlength="200" placeholder="Mesaj yaz, Enter'a bas"></details>
+<div id="auth"><div class="card">
+<div class="hero"><div class="radar"></div><div><h1>Komuta Merkezi</h1><p>Ordunu kur, bölgeleri fethet,<br>dünya haritasında yerini al.</p></div></div>
+<div class="form">
+<div class="tabs"><button id="tabIn" class="on">Giriş yap</button><button id="tabUp">Hesap oluştur</button></div>
+<label>E-posta<input id="email" type="email" placeholder="komutan@ornek.com"></label>
+<label>Şifre<input id="pass" type="password" placeholder="En az 6 karakter"></label>
+<div id="extra" hidden>
+<label>Komutan adı<input id="user" maxlength="16" placeholder="3-16 harf veya rakam"></label>
+<label>Başlangıç ülkesi<select id="start"><option value="">Ülkeler yükleniyor…</option></select></label>
+</div>
+<button id="login" class="go">Komuta merkezine gir</button>
+<button id="reg" class="go" hidden>Hesabı oluştur</button>
+</div></div></div>
+<div id="toast"></div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,setPersistence,browserLocalPersistence,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,deleteUser,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,collection,onSnapshot,runTransaction,addDoc,query,orderBy,limit,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// FIREBASE AYARINI BURAYA YAPIŞTIR
+const firebaseConfig = {
+  apiKey: "AIzaSyBwOt_YLsNj8YNdeFs8B_Wbp7YNik-Py5M",
+  authDomain: "world-war-mmo-88880.firebaseapp.com",
+  projectId: "world-war-mmo-88880",
+  storageBucket: "world-war-mmo-88880.firebasestorage.app",
+  messagingSenderId: "466516076289",
+  appId: "1:466516076289:web:906a5af96db6ff6adddd00",
+  measurementId: "G-LLC4EHVYRT"
+};
+
+const $=id=>document.getElementById(id);
+const toast=t=>{const d=document.createElement('div');d.textContent=t;$('toast').append(d);setTimeout(()=>d.remove(),4000)};
+if(firebaseConfig.apiKey==="BURAYA") toast("Önce firebaseConfig ayarını dosyaya yapıştır.");
+const tab=up=>{$('extra').hidden=$('reg').hidden=!up;$('login').hidden=up;$('tabUp').classList.toggle('on',up);$('tabIn').classList.toggle('on',!up)};
+$('tabIn').onclick=()=>tab(false); $('tabUp').onclick=()=>tab(true);
+$('auth').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')$($('reg').hidden?'login':'reg').click()};
+const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app);
+const fmt=n=>Math.floor(n).toLocaleString('tr-TR');
+const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+const color=s=>`hsl(${[...s].reduce((a,c)=>a*31+c.charCodeAt(0)>>>0,7)%360} 75% 55%)`;
+const neutral=id=>8000+[...id].reduce((a,c)=>a+c.charCodeAt(0)*137,0)%22000;
+const P=id=>doc(db,'players',id), T=id=>doc(db,'territories',id);
+
+const map=L.map('map',{zoomControl:false,minZoom:2}).setView([39,35],4);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'© OpenStreetMap © CARTO'}).addTo(map);
+
+let me, uid, owners={}, selected, registering=false, unsubs=[];
+const layers={};
+const style=id=>({color:id===selected?'#fff':'#00f0ff',weight:id===selected?3:.6,fillColor:owners[id]?color(owners[id].owner):'#000',fillOpacity:owners[id]?.55:.1});
+const paint=()=>Object.entries(layers).forEach(([id,l])=>l.setStyle(style(id)));
+
+let geo={type:'FeatureCollection',features:[]};
+try{geo=await (await fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json')).json()}
+catch{toast('Harita verisi yüklenemedi. İnternetini kontrol edip sayfayı yenile.')}
+L.geoJSON(geo,{onEachFeature:(f,l)=>{
+  if(f.id==='-99')return;
+  layers[f.id]=l; l.countryName=f.properties.name;
+  l.on('click',()=>{selected=f.id;paint();showInfo()});
+}}).addTo(map);
+paint();
+if(geo.features.length) $('start').textContent='';
+Object.entries(layers).sort((a,b)=>a[1].countryName.localeCompare(b[1].countryName)).forEach(([id,l])=>el('option',l.countryName,$('start')).value=id);
+$('start').value='TUR';
+
+function showInfo(){
+  const box=$('info'); box.textContent='';
+  if(!selected||!me){el('p','Bilgi için haritada bir ülkeye tıkla.',box);return}
+  const t=owners[selected];
+  el('h3',layers[selected].countryName,box);
+  el('p','Sahibi: '+(t?t.name:'Boş bölge'),box);
+  el('p','Savunma: '+(t?"sahibinin ordusu":fmt(neutral(selected))),box);
+  if(t?.owner!==uid){const b=el('button','Saldır',box);b.className='red';b.onclick=()=>attack(selected,b)}
+}
+
+async function attack(id,btn){
+  btn.disabled=true;
+  try{
+    const result=await runTransaction(db,async tx=>{
+      const a=(await tx.get(P(uid))).data(), ts=await tx.get(T(id)), t=ts.data();
+      if(t?.owner===uid) throw Error('Bu bölge zaten senin.');
+      if(a.power<1000) throw Error('Saldırmak için en az 1.000 güç gerekir.');
+      const d=t?(await tx.get(P(t.owner))).data():null;
+      const roll=()=>.9+Math.random()*.2;
+      const def=d?d.power:neutral(id), win=a.power*roll()>def*roll();
+      if(win){
+        const loot=d?Math.floor(d.money*.2):15000;
+        tx.update(P(uid),{power:a.power-Math.floor(Math.min(a.power*.5,def*.4)),money:a.money+loot,lands:a.lands+1,wins:a.wins+1});
+        if(d) tx.update(P(t.owner),{power:Math.floor(d.power*.7),money:d.money-loot,lands:Math.max(0,d.lands-1)});
+        tx.set(T(id),{owner:uid,name:a.name});
+        return `Zafer! Bölge alındı, ${fmt(loot)} ganimet.`;
+      }
+      tx.update(P(uid),{power:Math.floor(a.power*.7)});
+      if(d) tx.update(P(t.owner),{power:Math.floor(d.power*.9)});
+      return 'Saldırı püskürtüldü. Gücünün %30’u kayboldu.';
+    });
+    toast(result);
+    const path=layers[id].getElement?.()||layers[id].getLayers?.()[0]?.getElement();
+    path?.classList.add('wave'); setTimeout(()=>path?.classList.remove('wave'),3000);
+  }catch(e){toast(e.message)}
+  btn.disabled=false;
+}
+
+const shop=[['Piyade tümeni',25000,'power',5000],['Zırhlı tank tugayı',110000,'power',25000],['Hava kuvvetleri filosu',400000,'power',100000],['Balistik füze sistemi',1800000,'power',500000],['Sanayi fabrikası',50000,'income',2500],['Petrol rafinerisi',180000,'income',10000],['Küresel ticaret merkezi',600000,'income',35000]];
+shop.forEach(([name,cost,key,gain])=>{
+  const b=el('button',`${name}: +${fmt(gain)} ${key==='power'?'güç':'gelir/10 sn'} (${fmt(cost)} para)`,$('items'));
+  b.onclick=()=>runTransaction(db,async tx=>{
+    const p=(await tx.get(P(uid))).data();
+    if(p.money<cost) throw Error('Bakiye yetersiz.');
+    tx.update(P(uid),{money:p.money-cost,[key]:p[key]+gain});
+  }).then(()=>toast(name+' alındı.')).catch(e=>toast(e.message));
+});
+
+setInterval(()=>{
+  if(!me||Date.now()-me.last<10000)return;
+  runTransaction(db,async tx=>{
+    const p=(await tx.get(P(uid))).data(), n=Math.floor((Date.now()-p.last)/10000);
+    if(n>0) tx.update(P(uid),{money:p.money+n*p.income,last:p.last+n*10000});
+  }).catch(console.warn);
+},10000);
+
+$('login').onclick=()=>setPersistence(auth,browserLocalPersistence)
+  .then(()=>signInWithEmailAndPassword(auth,$('email').value,$('pass').value))
+  .catch(()=>toast('Giriş yapılamadı. E-posta ve şifreyi kontrol et.'));
+
+$('reg').onclick=async()=>{
+  const name=$('user').value.trim(), key=name.toLocaleLowerCase('tr').replace(/ı/g,'i');
+  if(!/^[a-z0-9_çğıöşü]{3,16}$/.test(key)) return toast('Komutan adı 3-16 harf veya rakam olmalı.');
+  if(!$('start').value) return toast('Ülke listesi henüz yüklenmedi.');
+  registering=true; $('reg').disabled=true;
+  let user;
+  try{
+    await setPersistence(auth,browserLocalPersistence);
+    user=(await createUserWithEmailAndPassword(auth,$('email').value,$('pass').value)).user;
+    const cid='CMD-'+Math.floor(10000+Math.random()*90000);
+    await runTransaction(db,async tx=>{
+      const nameRef=doc(db,'usernames',key), idRef=doc(db,'ids',cid);
+      if((await tx.get(nameRef)).exists()) throw Error('Bu komutan adı zaten kullanımda, başka bir isim seçin.');
+      if((await tx.get(idRef)).exists()) throw Error('Kimlik çakıştı, tekrar dene.');
+      const wanted=$('start').value;
+      const order=[wanted,...Object.keys(layers).sort(()=>Math.random()-.5)];
+      let land;
+      for(const id of order){if(!(await tx.get(T(id))).exists()){land=id;break}}
+      tx.set(nameRef,{uid:user.uid}); tx.set(idRef,{uid:user.uid});
+      if(land) tx.set(T(land),{owner:user.uid,name});
+      tx.set(P(user.uid),{name,cid,money:300000,power:50000,income:0,lands:land?1:0,wins:0,last:Date.now()});
+    });
+    toast('Hesap oluşturuldu.');
+  }catch(e){
+    if(user) await deleteUser(user);
+    const msg={'auth/email-already-in-use':'Bu e-posta zaten kayıtlı. Giriş yap sekmesini kullan.','auth/invalid-email':'E-posta adresi geçersiz.','auth/weak-password':'Şifre en az 6 karakter olmalı.','auth/operation-not-allowed':'Firebase’de Email/Password girişi açık değil.','permission-denied':'Veritabanı izni yok. Firestore kurallarını kontrol et.'};
+    toast(msg[e.code]||e.message);
+  }
+  registering=false; $('reg').disabled=false;
+};
+$('out').onclick=()=>{$('pass').value='';signOut(auth)};
+
+new ResizeObserver(()=>{const y=$('top').offsetHeight+16+'px';$('shop').style.top=$('info').style.top=y}).observe($('top'));
+const fail=e=>toast('Veritabanı hatası: '+e.code);
+onAuthStateChanged(auth,user=>{
+  unsubs.forEach(f=>f()); unsubs=[]; me=null; uid=user?.uid;
+  const show=on=>{['top','shop','info','chat'].forEach(i=>$(i).hidden=!on);$('auth').hidden=on};
+  show(false);
+  if(!user)return;
+  unsubs.push(onSnapshot(P(uid),s=>{
+    if(!s.exists()){if(!registering&&!s.metadata.fromCache){toast('Profil bulunamadı.');signOut(auth)}return}
+    const first=!me; me=s.data(); show(true);
+    const top=$('top'); top.textContent='';
+    [['Komutan',me.name],['Para',fmt(me.money)],['Güç',fmt(me.power)],['Gelir/10 sn',fmt(me.income)],['Toprak',me.lands],['Zafer',me.wins],['ID',me.cid]].forEach(([k,v])=>el('b',v,el('span',k+': ',top)));
+    if(first)showInfo();
+  },fail));
+  unsubs.push(onSnapshot(collection(db,'territories'),s=>{
+    owners={}; s.forEach(d=>owners[d.id]=d.data()); paint(); showInfo();
+  },fail));
+  unsubs.push(onSnapshot(query(collection(db,'messages'),orderBy('at','desc'),limit(50)),s=>{
+    const box=$('msgs'); box.textContent='';
+    s.docs.reverse().forEach(d=>{
+      const m=d.data(), row=el('p','',box);
+      const time=m.at?.toDate().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'})||'';
+      el('b',`${m.name} `,row).style.color=color(m.uid);
+      el('span',`${time}: ${m.text}`,row);
+    });
+    box.scrollTop=box.scrollHeight;
+  },fail));
+});
+$('msg').onkeydown=e=>{
+  const text=e.target.value.trim();
+  if(e.key!=='Enter'||!text||!me)return;
+  e.target.value='';
+  addDoc(collection(db,'messages'),{uid,name:me.name,text,at:serverTimestamp()}).catch(fail);
+};
+</script>
+</body>
+</html>
