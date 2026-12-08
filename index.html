@@ -63,11 +63,10 @@ button:active{transform:scale(.97)}
 <div class="hero"><div class="radar"></div><div><h1>Komuta Merkezi</h1><p>Ordunu kur, bölgeleri fethet,<br>dünya haritasında yerini al.</p></div></div>
 <div class="form">
 <div class="tabs"><button id="tabIn" class="on">Giriş yap</button><button id="tabUp">Hesap oluştur</button></div>
-<label>E-posta<input id="email" type="email" placeholder="komutan@ornek.com"></label>
+<label>Komutan adı<input id="user" maxlength="16" placeholder="3-16 harf veya rakam"></label>
 <label>Şifre<input id="pass" type="password" placeholder="En az 6 karakter"></label>
 <div id="extra" hidden>
-<label>Komutan adı<input id="user" maxlength="16" placeholder="3-16 harf veya rakam"></label>
-<label>Başlangıç ülkesi<select id="start"><option value="">Ülkeler yükleniyor…</option></select></label>
+<label>Ülkenin adı<input id="country" maxlength="20" placeholder="Kendi uydurduğun bir ad"></label>
 </div>
 <button id="login" class="go">Komuta merkezine gir</button>
 <button id="reg" class="go" hidden>Hesabı oluştur</button>
@@ -120,9 +119,19 @@ L.geoJSON(geo,{onEachFeature:(f,l)=>{
   l.on('click',()=>{selected=f.id;paint();showInfo()});
 }}).addTo(map);
 paint();
-if(geo.features.length) $('start').textContent='';
-Object.entries(layers).sort((a,b)=>a[1].countryName.localeCompare(b[1].countryName)).forEach(([id,l])=>el('option',l.countryName,$('start')).value=id);
-$('start').value='TUR';
+// Gerçek ülke adlarını engelle
+const norm=t=>t.toLocaleLowerCase('tr').replace(/ı/g,'i').normalize('NFD').replace(/[^a-z0-9]/g,'');
+const real=new Set(['turkiye','turkey','rusya','russia','amerika','america','abd','usa','ingiltere','england','holland','korea','kore'].concat(Object.values(layers).map(l=>norm(l.countryName))));
+const abc='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+for(const lang of ['tr','en']){
+  const names=new Intl.DisplayNames([lang],{type:'region',fallback:'none'});
+  for(const x of abc)for(const y of abc){const n=names.of(x+y);if(n)real.add(norm(n))}
+}
+const isReal=t=>{const k=norm(t);return [...real].some(r=>r&&(k===r||(r.length>=5&&k.includes(r))))};
+const keyOf=n=>n.trim().toLocaleLowerCase('tr').replace(/ı/g,'i');
+// Firebase e-posta ister: komutan adından gizli bir adres üretilir
+const mail=n=>Array.from(new TextEncoder().encode(keyOf(n)),c=>c.toString(16).padStart(2,'0')).join('')+'@komutan.example.com';
+const keyError='Firebase apiKey hatalı. Firebase’den yeniden kopyala.';
 
 function showInfo(){
   const box=$('info'); box.textContent='';
@@ -148,7 +157,7 @@ async function attack(id,btn){
         const loot=d?Math.floor(d.money*.2):15000;
         tx.update(P(uid),{power:a.power-Math.floor(Math.min(a.power*.5,def*.4)),money:a.money+loot,lands:a.lands+1,wins:a.wins+1});
         if(d) tx.update(P(t.owner),{power:Math.floor(d.power*.7),money:d.money-loot,lands:Math.max(0,d.lands-1)});
-        tx.set(T(id),{owner:uid,name:a.name});
+        tx.set(T(id),{owner:uid,name:`${a.country} (${a.name})`});
         return `Zafer! Bölge alındı, ${fmt(loot)} ganimet.`;
       }
       tx.update(P(uid),{power:Math.floor(a.power*.7)});
@@ -181,36 +190,37 @@ setInterval(()=>{
 },10000);
 
 $('login').onclick=()=>setPersistence(auth,browserLocalPersistence)
-  .then(()=>signInWithEmailAndPassword(auth,$('email').value,$('pass').value))
-  .catch(()=>toast('Giriş yapılamadı. E-posta ve şifreyi kontrol et.'));
+  .then(()=>signInWithEmailAndPassword(auth,mail($('user').value),$('pass').value))
+  .catch(e=>toast(e.code.includes('api-key')?keyError:'Giriş yapılamadı. Komutan adını ve şifreyi kontrol et.'));
 
 $('reg').onclick=async()=>{
-  const name=$('user').value.trim(), key=name.toLocaleLowerCase('tr').replace(/ı/g,'i');
+  const name=$('user').value.trim(), key=keyOf(name), country=$('country').value.trim();
   if(!/^[a-z0-9_çğıöşü]{3,16}$/.test(key)) return toast('Komutan adı 3-16 harf veya rakam olmalı.');
-  if(!$('start').value) return toast('Ülke listesi henüz yüklenmedi.');
+  if(norm(country).length<3) return toast('Ülke adı en az 3 harf olmalı.');
+  if(isReal(country)) return toast('Gerçek ülke adı kullanılamaz. Kendi ülkene yeni bir ad bul.');
+  if(!Object.keys(layers).length) return toast('Harita yüklenemedi, sayfayı yenile.');
   registering=true; $('reg').disabled=true;
   let user;
   try{
     await setPersistence(auth,browserLocalPersistence);
-    user=(await createUserWithEmailAndPassword(auth,$('email').value,$('pass').value)).user;
+    user=(await createUserWithEmailAndPassword(auth,mail(name),$('pass').value)).user;
     const cid='CMD-'+Math.floor(10000+Math.random()*90000);
     await runTransaction(db,async tx=>{
       const nameRef=doc(db,'usernames',key), idRef=doc(db,'ids',cid);
       if((await tx.get(nameRef)).exists()) throw Error('Bu komutan adı zaten kullanımda, başka bir isim seçin.');
       if((await tx.get(idRef)).exists()) throw Error('Kimlik çakıştı, tekrar dene.');
-      const wanted=$('start').value;
-      const order=[wanted,...Object.keys(layers).sort(()=>Math.random()-.5)];
+      const order=Object.keys(layers).sort(()=>Math.random()-.5);
       let land;
       for(const id of order){if(!(await tx.get(T(id))).exists()){land=id;break}}
       tx.set(nameRef,{uid:user.uid}); tx.set(idRef,{uid:user.uid});
-      if(land) tx.set(T(land),{owner:user.uid,name});
-      tx.set(P(user.uid),{name,cid,money:300000,power:50000,income:0,lands:land?1:0,wins:0,last:Date.now()});
+      if(land) tx.set(T(land),{owner:user.uid,name:`${country} (${name})`});
+      tx.set(P(user.uid),{name,country,cid,money:300000,power:50000,income:0,lands:land?1:0,wins:0,last:Date.now()});
     });
     toast('Hesap oluşturuldu.');
   }catch(e){
     if(user) await deleteUser(user);
-    const msg={'auth/email-already-in-use':'Bu e-posta zaten kayıtlı. Giriş yap sekmesini kullan.','auth/invalid-email':'E-posta adresi geçersiz.','auth/weak-password':'Şifre en az 6 karakter olmalı.','auth/operation-not-allowed':'Firebase’de Email/Password girişi açık değil.','permission-denied':'Veritabanı izni yok. Firestore kurallarını kontrol et.'};
-    toast(msg[e.code]||e.message);
+    const msg={'auth/email-already-in-use':'Bu komutan adı zaten kullanımda, başka bir isim seçin.','auth/weak-password':'Şifre en az 6 karakter olmalı.','auth/operation-not-allowed':'Firebase’de Email/Password girişi açık değil.','permission-denied':'Veritabanı izni yok. Firestore kurallarını kontrol et.'};
+    toast(e.code?.includes('api-key')?keyError:msg[e.code]||e.message);
   }
   registering=false; $('reg').disabled=false;
 };
@@ -227,7 +237,7 @@ onAuthStateChanged(auth,user=>{
     if(!s.exists()){if(!registering&&!s.metadata.fromCache){toast('Profil bulunamadı.');signOut(auth)}return}
     const first=!me; me=s.data(); show(true);
     const top=$('top'); top.textContent='';
-    [['Komutan',me.name],['Para',fmt(me.money)],['Güç',fmt(me.power)],['Gelir/10 sn',fmt(me.income)],['Toprak',me.lands],['Zafer',me.wins],['ID',me.cid]].forEach(([k,v])=>el('b',v,el('span',k+': ',top)));
+    [['Ülke',me.country],['Komutan',me.name],['Para',fmt(me.money)],['Güç',fmt(me.power)],['Gelir/10 sn',fmt(me.income)],['Toprak',me.lands],['Zafer',me.wins],['ID',me.cid]].forEach(([k,v])=>el('b',v,el('span',k+': ',top)));
     if(first)showInfo();
   },fail));
   unsubs.push(onSnapshot(collection(db,'territories'),s=>{
@@ -248,7 +258,7 @@ $('msg').onkeydown=e=>{
   const text=e.target.value.trim();
   if(e.key!=='Enter'||!text||!me)return;
   e.target.value='';
-  addDoc(collection(db,'messages'),{uid,name:me.name,text,at:serverTimestamp()}).catch(fail);
+  addDoc(collection(db,'messages'),{uid,name:`${me.name} [${me.country}]`,text,at:serverTimestamp()}).catch(fail);
 };
 </script>
 </body>
